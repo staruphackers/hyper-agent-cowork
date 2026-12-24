@@ -12,6 +12,11 @@ describe("adapterSupportsAiConnections", () => {
     expect(adapterSupportsAiConnections("pi_local")).toBe(true);
     expect(adapterSupportsAiConnections("gemini_local")).toBe(true);
     expect(adapterSupportsAiConnections("paperclip_runner", "acpx", "claude")).toBe(true);
+    // Upgrading one of these to the Runner must not drop its AI account.
+    for (const agent of ["grok", "pi", "copilot", "antigravity"]) {
+      expect(adapterSupportsAiConnections("paperclip_runner", "acpx", agent), agent).toBe(true);
+    }
+    expect(adapterSupportsAiConnections("paperclip_runner", "opencode")).toBe(true);
   });
 
   it("is false for harnesses that authenticate outside managed connections", () => {

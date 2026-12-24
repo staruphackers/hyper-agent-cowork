@@ -27,6 +27,16 @@ export function runtimeProfileKeyFor(agent: { activeRuntimeProfileId?: string | 
   return agent.activeRuntimeProfileId ?? "";
 }
 
+/** The agent's live session namespace, for callers that only hold its id. */
+export async function activeRuntimeProfileKey(db: Pick<Db, "select">, agentId: string): Promise<string> {
+  const [agent] = await db
+    .select({ activeRuntimeProfileId: agents.activeRuntimeProfileId })
+    .from(agents)
+    .where(eq(agents.id, agentId))
+    .limit(1);
+  return runtimeProfileKeyFor(agent ?? {});
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }

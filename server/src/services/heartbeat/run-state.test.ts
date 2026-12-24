@@ -703,6 +703,18 @@ describePostgres("heartbeat run state database wiring", () => {
     }
   });
 
+  it("opens a plugin session inside the agent's active runtime profile", async () => {
+    const { companyId, agent } = await fixture();
+    const profileKey = randomUUID();
+    await db.update(agents).set({ activeRuntimeProfileId: profileKey }).where(eq(agents.id, agent.id));
+    const eventBus = { forPlugin: () => ({ emit: async () => {}, subscribe: () => {}, clear: () => {} }) };
+    const host = buildHostServices(db, randomUUID(), "paperclip.boardroom-test", eventBus as never);
+    const { sessionId } = await host.agentSessions.create({ companyId, agentId: agent.id });
+    const [created] = await db.select().from(agentTaskSessions).where(eq(agentTaskSessions.id, sessionId));
+    expect(created.runtimeProfileKey).toBe(profileKey);
+    host.dispose();
+  });
+
   it("does not re-create a plugin session row after the plugin closed the session", async () => {
     const { companyId, agent, state } = await fixture();
     const eventBus = { forPlugin: () => ({ emit: async () => {}, subscribe: () => {}, clear: () => {} }) };

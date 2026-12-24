@@ -829,6 +829,33 @@ describe("agent permission routes", () => {
         20_000,
       );
 
+      it("applies the same rules to the YAML editor, which restores hidden values before saving", async () => {
+        const { app } = await readRedactedGatewayConfig();
+        const loaded = await requestApp(app, (baseUrl) => request(baseUrl).get(`/api/agents/${agentId}/configuration`));
+        expect(loaded.status, JSON.stringify(loaded.body)).toBe(200);
+        const save = (body: Record<string, unknown>) => requestApp(app, (baseUrl) =>
+          request(baseUrl).patch(`/api/agents/${agentId}`).send({
+            replaceAdapterConfig: true,
+            expectedConfigurationRevision: loaded.body.configurationRevision,
+            ...body,
+          }),
+        );
+        const moved = await save({ adapterConfig: { ...loaded.body.adapterConfig, url: "wss://gateway-2.example.test/ws" } });
+        expect(moved.status, JSON.stringify(moved.body)).toBe(422);
+        expect(moved.body.details).toMatchObject({
+          code: "openclaw_gateway_reenter_credentials",
+          fields: ["authToken", "headers.x-openclaw-token"],
+        });
+        const switched = await save({ adapterType: "codex_local", adapterConfig: loaded.body.adapterConfig });
+        expect(switched.status, JSON.stringify(switched.body)).toBe(422);
+        expect(String(switched.body.error)).toContain("Re-enter secret values when switching adapter types");
+        expect(mockAgentService.update).not.toHaveBeenCalled();
+
+        const sameGateway = await save({ adapterConfig: { ...loaded.body.adapterConfig, timeoutSec: 300 } });
+        expect(sameGateway.status, JSON.stringify(sameGateway.body)).toBe(200);
+        expect(JSON.stringify(persistedAdapterConfig())).not.toContain("***REDACTED***");
+      }, 20_000);
+
       it("refuses a partial update that only sends a new gateway URL", async () => {
         const { app } = await readRedactedGatewayConfig();
         const patchRes = await requestApp(app, (baseUrl) =>

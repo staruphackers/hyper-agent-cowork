@@ -219,6 +219,7 @@ import {
   type IssueWriteDenialCode,
   type IssueWriteDenialContext,
   aiConnectionBindingSchema,
+  aiRoutingHarness,
   isAiConnectionCompatible,
 } from "@paperclipai/shared";
 import { trackAgentTaskCompleted } from "@paperclipai/shared/telemetry";
@@ -3955,6 +3956,7 @@ export function issueRoutes(
     // OpenRouter model-prefix rule the run-time selector enforces.
     const openRouterModelMismatch =
       binding.provider === "openrouter" &&
+      ["opencode_local", "pi_local"].includes(aiRoutingHarness(agent.adapterType, merged.provider, merged.acpxAgent)) &&
       !(typeof merged.model === "string" && merged.model.startsWith("openrouter/"));
     if (
       openRouterModelMismatch ||

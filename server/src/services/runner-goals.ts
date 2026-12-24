@@ -20,12 +20,13 @@ import type {
 } from "@paperclipai/shared";
 import { queueLiveRunnerPrpCommand } from "../realtime/runner-prp-ws.js";
 import { dispatchLiveRunnerGoalControl } from "./runner-goal-control-broker.js";
+import { activeRuntimeProfileKey, runtimeProfileKeyFor } from "./agent-runtime-profiles.js";
 import { publishLiveEvent } from "./live-events.js";
 
 const ACTIVE_RUN_STATUSES = ["queued", "scheduled_retry", "running"] as const;
 const OPEN_ACTION_STATUSES = ["pending", "delivering", "delivered"] as const;
 
-type AgentBinding = Pick<typeof agents.$inferSelect, "id" | "companyId" | "adapterType" | "adapterConfig">;
+type AgentBinding = Pick<typeof agents.$inferSelect, "id" | "companyId" | "adapterType" | "adapterConfig" | "activeRuntimeProfileId">;
 type TaskSession = typeof agentTaskSessions.$inferSelect;
 
 export class RunnerGoalConflictError extends Error {
@@ -267,6 +268,7 @@ export function runnerGoalService(
         companyId: agents.companyId,
         adapterType: agents.adapterType,
         adapterConfig: agents.adapterConfig,
+        activeRuntimeProfileId: agents.activeRuntimeProfileId,
       })
       .from(agents)
       .where(and(eq(agents.id, agentId), eq(agents.companyId, companyId)))
@@ -308,6 +310,7 @@ export function runnerGoalService(
         eq(agentTaskSessions.companyId, companyId),
         eq(agentTaskSessions.agentId, binding.agent.id),
         eq(agentTaskSessions.adapterType, binding.agent.adapterType),
+        eq(agentTaskSessions.runtimeProfileKey, runtimeProfileKeyFor(binding.agent)),
         eq(agentTaskSessions.taskKey, issueId),
       )).orderBy(desc(agentTaskSessions.updatedAt)).limit(1).then((rows) => rows[0] ?? null),
       db.select({ id: heartbeatRuns.id }).from(heartbeatRuns).where(and(
@@ -375,12 +378,14 @@ export function runnerGoalService(
         companyId,
         agentId: request.agentId,
         adapterType: binding.agent!.adapterType,
+        runtimeProfileKey: runtimeProfileKeyFor(binding.agent!),
         taskKey: issueId,
       }).onConflictDoNothing();
       const [session] = await tx.select().from(agentTaskSessions).where(and(
         eq(agentTaskSessions.companyId, companyId),
         eq(agentTaskSessions.agentId, request.agentId),
         eq(agentTaskSessions.adapterType, binding.agent!.adapterType),
+        eq(agentTaskSessions.runtimeProfileKey, runtimeProfileKeyFor(binding.agent!)),
         eq(agentTaskSessions.taskKey, issueId),
       )).limit(1).for("update");
       if (!session) throw new RunnerGoalActionError("session_unavailable", "Agent task session is unavailable.");
@@ -664,16 +669,19 @@ export async function applyRunnerGoalPrpEvent(
       const [run] = event.sourceRunId ? await tx.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, event.sourceRunId)) : [];
       if (run?.status === "cancelled" || run?.contextSnapshot?.conversationSessionGeneration !== issue.conversationSessionGeneration) return null;
     }
+    const runtimeProfileKey = await activeRuntimeProfileKey(tx, binding.agentId);
     await tx.insert(agentTaskSessions).values({
       companyId: binding.companyId,
       agentId: binding.agentId,
       adapterType: binding.adapterType,
+      runtimeProfileKey,
       taskKey: binding.issueId,
     }).onConflictDoNothing();
     const [session] = await tx.select().from(agentTaskSessions).where(and(
       eq(agentTaskSessions.companyId, binding.companyId),
       eq(agentTaskSessions.agentId, binding.agentId),
       eq(agentTaskSessions.adapterType, binding.adapterType),
+      eq(agentTaskSessions.runtimeProfileKey, runtimeProfileKey),
       eq(agentTaskSessions.taskKey, binding.issueId),
     )).limit(1).for("update");
     // runnerInstanceId is deliberately stable while a durable provider
@@ -862,6 +870,7 @@ export async function failRunnerGoalAction(
       eq(agentTaskSessions.companyId, binding.companyId),
       eq(agentTaskSessions.agentId, binding.agentId),
       eq(agentTaskSessions.adapterType, binding.adapterType),
+      eq(agentTaskSessions.runtimeProfileKey, await activeRuntimeProfileKey(tx, binding.agentId)),
       eq(agentTaskSessions.taskKey, binding.issueId),
     )).limit(1).for("update");
     if (!session) return false;
@@ -912,6 +921,7 @@ export async function blockRunnerGoalRecovery(
       eq(agentTaskSessions.companyId, binding.companyId),
       eq(agentTaskSessions.agentId, binding.agentId),
       eq(agentTaskSessions.adapterType, binding.adapterType),
+      eq(agentTaskSessions.runtimeProfileKey, await activeRuntimeProfileKey(tx, binding.agentId)),
       eq(agentTaskSessions.taskKey, binding.issueId),
     )).limit(1).for("update");
     const goal = storedGoal(session ?? null);

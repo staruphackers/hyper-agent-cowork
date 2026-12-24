@@ -41,7 +41,7 @@ describe("accepted native task session publication", () => {
     await temporary?.cleanup();
   });
 
-  async function fixture(source: "runner" | "control" = "runner", accepted = true) {
+  async function fixture(source: "runner" | "control" = "runner", accepted = true, runtimeProfileKey = "") {
     const companyId = randomUUID(), agentId = randomUUID(), issueId = randomUUID(), runId = randomUUID();
     const sessionId = randomUUID(), contractId = randomUUID(), runner = randomUUID(), control = randomUUID();
     await db.insert(companies).values({ id: companyId, name: "Native pointer", issuePrefix: `P${companyId.slice(0, 7)}` });
@@ -63,7 +63,7 @@ describe("accepted native task session publication", () => {
     const binding: PaperclipControlPlaneBinding = { companyId, agentId, issueId, runId, sessionId,
       completionContractId: contractId, completionContractSha256: "publication-contract", sourceInstanceId: runner,
       controlPlaneSourceInstanceId: control };
-    const context: NativeTaskSessionPublicationContext = { taskKey: issueId, adapterType: "codex_local",
+    const context: NativeTaskSessionPublicationContext = { taskKey: issueId, adapterType: "codex_local", runtimeProfileKey,
       sessionParamsJson: { cwd: "/working", paperclipSessionConfigFingerprint: "prepared-once", opaque: "private-prepared-param" } };
     const snapshot: PersistedNativeSession = { backendKind: "mock", sessionId, identity: { companyId, agentId, issueId, runId, sessionId },
       providerSessionId: "provider-thread", activeTurnId: null, pendingRuntimeRequests: [], goal: null,
@@ -72,8 +72,11 @@ describe("accepted native task session publication", () => {
     await port.openRun({ ...CONTROL_PLANE_CONFORMANCE_OPEN, identity: snapshot.identity, sourceInstanceId: runner });
     if (accepted) await new PaperclipControlPlanePort(db, binding).completeRun({ result: CONTROL_PLANE_CONFORMANCE_RESULT,
       terminal: CONTROL_PLANE_CONFORMANCE_TERMINAL, turnId: "publication-turn" });
-    await db.insert(agentTaskSessions).values({ companyId, agentId, adapterType: context.adapterType, taskKey: issueId,
-      goalSourceId: `${source === "runner" ? runner : control}:${runId}`, goalSourceCursor: 4 });
+    const stub = { companyId, agentId, adapterType: context.adapterType, taskKey: issueId,
+      goalSourceId: `${source === "runner" ? runner : control}:${runId}`, goalSourceCursor: 4 };
+    // A parked runtime profile keeps its own row for the same task, older than this run's.
+    if (runtimeProfileKey) await db.insert(agentTaskSessions).values(stub);
+    await db.insert(agentTaskSessions).values({ ...stub, runtimeProfileKey });
     const read = async () => {
       const [run] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, runId));
       const [session] = await db.select().from(agentTaskSessions).where(eq(agentTaskSessions.taskKey, issueId));
@@ -103,6 +106,16 @@ describe("accepted native task session publication", () => {
     const malformed = structuredClone(run.runnerProfileJson!);
     (malformed[NATIVE_TASK_SESSION_PUBLICATION_KEY] as Record<string, unknown>).resultId = "not-an-id";
     expect(nativeTaskSessionPublicationHandled(malformed, { ...f.binding, ...f.context })).toBe(false);
+  });
+
+  it("publishes into the run's own runtime profile session and leaves a parked profile alone", async () => {
+    const profileKey = randomUUID(), f = await fixture("runner", true, profileKey);
+    await f.port.checkpointSession(f.snapshot);
+    const rows = await db.select().from(agentTaskSessions).where(eq(agentTaskSessions.taskKey, f.binding.issueId));
+    expect(rows).toHaveLength(2);
+    expect(rows.find(row => row.runtimeProfileKey === profileKey)).toMatchObject({
+      lastRunId: f.binding.runId, sessionDisplayId: "provider-thread" });
+    expect(rows.find(row => row.runtimeProfileKey === "")).toMatchObject({ lastRunId: null, sessionDisplayId: null });
   });
 
   it("does not recreate a reset pointer or query task state on repeated terminal maintenance", async () => {

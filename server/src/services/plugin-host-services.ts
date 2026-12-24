@@ -76,6 +76,7 @@ import {
 } from "./plugin-local-folders.js";
 import { createPluginSecretsHandler } from "./plugin-secrets-handler.js";
 import { logActivity } from "./activity-log.js";
+import { runtimeProfileKeyFor } from "./agent-runtime-profiles.js";
 import type { PluginEventBus } from "./plugin-event-bus.js";
 import type { PluginWorkerManager } from "./plugin-worker-manager.js";
 import { lookup as dnsLookup } from "node:dns/promises";
@@ -3551,6 +3552,7 @@ export function buildHostServices(
             companyId,
             agentId: params.agentId,
             adapterType: agent!.adapterType,
+            runtimeProfileKey: runtimeProfileKeyFor(agent!),
             taskKey,
             sessionParamsJson: null,
             sessionDisplayId: null,

@@ -80,7 +80,7 @@ import path from "node:path";
 import type { Db } from "@paperclipai/db";
 import type { ChatChannelService } from "../services/chat-channels.js";
 import { activityLog, agents as agentsTable, chatConversations, companies, heartbeatRuns, agentRuntimeProfiles, issues as issuesTable, projects as projectsTable } from "@paperclipai/db";
-import { and, desc, eq, inArray, not, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { sha256Digest } from "../services/feedback-redaction.js";
 import {
   agentSkillSyncSchema,
@@ -545,6 +545,8 @@ async function withHireRunLock<T>(key: string, fn: () => Promise<T>): Promise<T>
     if (hireRunLocks.get(key) === chained) hireRunLocks.delete(key);
   }
 }
+
+const SWITCH_ADAPTER_SECRETS_MESSAGE = "Re-enter secret values when switching adapter types";
 
 export function agentRoutes(
   db: Db,
@@ -4840,7 +4842,7 @@ export function agentRoutes(
         hireInput.adapterConfig = restoreRedactedAdapterConfig(
           hireInput.adapterConfig as Record<string, unknown>,
           asRecord(setupAgent.adapterConfig) ?? {},
-          { sameAdapter: true, switchMessage: "Re-enter secret values when switching adapter types" },
+          { sameAdapter: true, switchMessage: SWITCH_ADAPTER_SECRETS_MESSAGE },
         );
       } else {
         stripRedactedPlaceholdersForCreate(hireInput);
@@ -5909,8 +5911,16 @@ export function agentRoutes(
     if (expectedConfigurationRevision && expectedConfigurationRevision !== agentConfigurationRevision(existing)) {
       throw conflict("Agent configuration changed while you were editing. Reload the saved configuration and apply your changes again.");
     }
+    // What the caller typed, before hidden values are filled back in. The checks
+    // that stop a stored credential from moving to a new gateway or harness must
+    // see this, not the restored values.
+    const submittedAdapterConfig = asRecord(patchData.adapterConfig);
     if (expectedConfigurationRevision) {
       await assertCanConfigureAgentSetup(req, existing);
+      if (submittedAdapterConfig && typeof patchData.adapterType === "string" && patchData.adapterType !== existing.adapterType) {
+        const { env: _env, ...nonEnv } = submittedAdapterConfig;
+        if (containsRedactedPlaceholder(nonEnv)) throw unprocessable(SWITCH_ADAPTER_SECRETS_MESSAGE);
+      }
       const displayed = redactAgentConfiguration(existing)!;
       for (const key of ["adapterConfig", "runtimeConfig", "metadata"] as const) {
         if (hasOwn(patchData, key)) {
@@ -6022,14 +6032,14 @@ export function agentRoutes(
       let rawEffectiveAdapterConfig = requestedAdapterConfig
         ? restoreRedactedAdapterConfig(requestedAdapterConfig, existingAdapterConfig, {
           sameAdapter: !changingAdapterType,
-          switchMessage: "Re-enter secret values when switching adapter types",
+          switchMessage: SWITCH_ADAPTER_SECRETS_MESSAGE,
         })
         : changingAdapterType ? {} : existingAdapterConfig;
       if (requestedAdapterConfig && !changingAdapterType && !replaceAdapterConfig) {
         rawEffectiveAdapterConfig = { ...existingAdapterConfig, ...rawEffectiveAdapterConfig };
       }
       if (requestedAdapterConfig && !changingAdapterType && existing.adapterType === "openclaw_gateway") {
-        assertOpenClawCredentialsReentered(requestedAdapterConfig, existingAdapterConfig, rawEffectiveAdapterConfig);
+        assertOpenClawCredentialsReentered(submittedAdapterConfig, existingAdapterConfig, rawEffectiveAdapterConfig);
       }
       if (req.actor.source === "mcp_oauth" && requestedAdapterConfig) {
         rawEffectiveAdapterConfig = applyMcpReasoningEffort(requestedAdapterType, rawEffectiveAdapterConfig, requestedAdapterConfig);
@@ -6280,7 +6290,7 @@ export function agentRoutes(
           restoreRedactedAdapterConfig(
             asRecord(patchData.adapterConfig) ?? {},
             asRecord(existing.adapterConfig) ?? {},
-            { sameAdapter: false, switchMessage: "Re-enter secret values when switching adapter types" },
+            { sameAdapter: false, switchMessage: SWITCH_ADAPTER_SECRETS_MESSAGE },
           );
         }
         const cancelRequested =

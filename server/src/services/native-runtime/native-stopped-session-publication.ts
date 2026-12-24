@@ -83,7 +83,8 @@ export async function publishStoppedNativeSession(db: Db, runId: string,
     if (!sessionRetained(run, leases)) return "session_not_retained";
     const [row] = await tx.select().from(agentTaskSessions).where(and(eq(agentTaskSessions.companyId, companyId),
       eq(agentTaskSessions.agentId, run.agentId), eq(agentTaskSessions.adapterType, context.adapterType),
-      eq(agentTaskSessions.taskKey, context.taskKey))).for("update").limit(1);
+      eq(agentTaskSessions.taskKey, context.taskKey),
+      eq(agentTaskSessions.runtimeProfileKey, context.runtimeProfileKey ?? ""))).for("update").limit(1);
     if (!row) return "session_row_missing";
     if (!row.goalSourceId?.endsWith(`:${runId}`) || !await taskSessionLinkReplaceable(tx, row.lastRunId, {
       companyId, agentId: run.agentId, issueId, runId, startedAt: run.startedAt })) return "superseded";

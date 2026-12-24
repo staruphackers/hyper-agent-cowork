@@ -819,6 +819,27 @@ describe("issue comment reopen routes", () => {
       expect(mockIssueService.update).not.toHaveBeenCalled();
     });
 
+    it("does not demand an OpenRouter model prefix from a Claude agent", async () => {
+      const issue = makeIssue("todo");
+      mockIssueService.getById.mockResolvedValue(issue);
+      mockAgentService.getById.mockResolvedValue({
+        ...openCodeAgentOnOpenRouter,
+        adapterType: "claude_local",
+        adapterConfig: { model: "claude-opus-5-6" },
+      });
+      mockIssueService.update.mockImplementation(
+        async (_id: string, patch: Record<string, unknown>) =>
+          makeIssueUpdateReceipt(issue, patch),
+      );
+
+      const res = await request(await installActor(createApp()))
+        .patch(`/api/issues/${issue.id}`)
+        .send({ assigneeAdapterOverrides: { adapterConfig: { model: "claude-sonnet-5-6" } } });
+
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(mockIssueService.update).toHaveBeenCalled();
+    });
+
     it("accepts an override model the assignee's connection can run", async () => {
       const issue = makeIssue("todo");
       mockIssueService.getById.mockResolvedValue(issue);

@@ -668,6 +668,7 @@ export async function executeHeartbeatRuntime(db: Db, input: HeartbeatRuntimeExe
         ? {
             taskKey,
             adapterType: agent.adapterType,
+            runtimeProfileKey: runtimeProfileKeyFor(agent),
             sessionParamsJson: attachPaperclipSessionMetadataToSessionParams(
               { ...runtimeSessionParamsForAdapter, cwd: executionWorkspace.cwd },
               configuredModel,

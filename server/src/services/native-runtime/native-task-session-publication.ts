@@ -10,6 +10,8 @@ import { readRunCancellation } from "../run-cancellation.js";
 export interface NativeTaskSessionPublicationContext {
   taskKey: string;
   adapterType: string;
+  /** The runtime profile this run started under; empty when the agent has none. */
+  runtimeProfileKey?: string;
   sessionParamsJson: Record<string, unknown> | null;
 }
 
@@ -135,6 +137,7 @@ export async function publishNativeTaskSessionInTransaction(tx: Transaction, inp
     lastRunId: agentTaskSessions.lastRunId }).from(agentTaskSessions).where(and(
     eq(agentTaskSessions.companyId, binding.companyId), eq(agentTaskSessions.agentId, binding.agentId),
     eq(agentTaskSessions.adapterType, context.adapterType), eq(agentTaskSessions.taskKey, context.taskKey),
+    eq(agentTaskSessions.runtimeProfileKey, context.runtimeProfileKey ?? ""),
   )).for("update").limit(1);
   // Supported native turns synchronously project a stub before this terminal
   // snapshot. Absence can be an operator deletion; never recreate it later.

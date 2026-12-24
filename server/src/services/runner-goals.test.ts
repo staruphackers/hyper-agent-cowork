@@ -514,6 +514,28 @@ describeEmbeddedPostgres("runner goal service", () => {
     });
   });
 
+  it("keeps turn and goal state in the active runtime profile's own session", async () => {
+    const binding = await seed();
+    const profileKey = randomUUID();
+    await db.update(agents).set({ activeRuntimeProfileId: profileKey }).where(eq(agents.id, binding.agentId));
+    await applyRunnerGoalPrpEvent(db, { ...binding, adapterType: "paperclip_runner" }, {
+      sourceInstanceId: "native-runner", sourceRunId: "profile-heartbeat",
+      eventType: "turn.completed", sourceSeq: 1, payload: {},
+    });
+    const service = runnerGoalService(db, {
+      dispatchLiveControl: () => ({ runId: "run-live", completion: Promise.resolve() }),
+      queueLiveCommand: () => null,
+    });
+    const before = await service.projection(binding.companyId, binding.issueId);
+    await service.act(binding.companyId, binding.issueId, {
+      requestId: randomUUID(), agentId: binding.agentId, expectedRevision: before!.revision,
+      action: "create", objective: "Stay with this profile",
+    });
+    const rows = await db.select().from(agentTaskSessions);
+    expect(rows.map((row) => row.runtimeProfileKey)).toEqual([profileKey]);
+    expect((await service.projection(binding.companyId, binding.issueId))?.sessionId).toBe(rows[0]!.id);
+  });
+
   it("projects committed capability and goal events exactly once across duplicate delivery", async () => {
     const binding = await seed();
     const eventBinding = {

@@ -187,17 +187,7 @@ export function adapterSupportsAiConnections(
   runnerProvider?: unknown,
   acpxAgent?: unknown,
 ): boolean {
-  const resolved =
-    adapterType === "paperclip_runner"
-      ? runnerProvider === "claude" ||
-        (runnerProvider === "acpx" && acpxAgent === "claude")
-        ? "claude_local"
-        : runnerProvider === "codex"
-          ? "codex_local"
-          : runnerProvider === "opencode"
-            ? "opencode_local"
-            : "unsupported"
-      : adapterType;
+  const resolved = aiRoutingHarness(adapterType, runnerProvider, acpxAgent);
   return Object.values(AI_CONNECTION_CAPABILITIES).some((capability) =>
     Object.values(capability.methods).some((method) => method?.adapters.includes(resolved)),
   );
