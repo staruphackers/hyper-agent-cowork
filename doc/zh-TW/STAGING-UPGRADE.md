@@ -268,16 +268,23 @@ docker compose logs -f --tail=200
 
 ### 回滾（升級後有重大問題才做）
 
+⚠️ 從 `v2026.1117.0` 起，只把映像換回舊版是不夠的：新版會改資料庫，舊版讀不到。一定要連資料一起還原。
+
+做法是把備份還原到**另一個新的 volume**，再切換過去。升級後的資料還留在原本的 volume，之後想查還查得到。
+
 ```bash
 cd ~/hyper-agent-cowork
-docker compose down
-docker run --rm -v hyper-agent-cowork_hac-data:/data -v "$PWD":/backup:ro alpine \
-  sh -c "find /data -mindepth 1 -delete && cd /data && tar xzf /backup/hac-backup-YYYY-MM-DD-pre-zhtw14.tgz"
+RV=hyper-agent-cowork_hac-data-restored-$(date +%Y%m%d)
+docker volume create "$RV"
+docker run --rm -i -v "$RV":/data alpine tar xzf - -C /data < hac-backup-YYYY-MM-DD-pre-zhtw14.tgz
+docker compose stop
+printf 'volumes:\n  hac-data:\n    external: true\n    name: %s\n' "$RV" > docker-compose.override.yml
 sed -i 's|hyper-agent-cowork:2026.1221.0-zhtw.14|hyper-agent-cowork:2026.1019.0-zhtw.12|' docker-compose.yml
 docker compose up -d
+curl -s http://127.0.0.1:3100/api/health
 ```
 
-把 `YYYY-MM-DD` 換成備份檔的日期。回滾會讓資料回到備份那一刻，升級後產生的任務和留言都會不見。
+把 `YYYY-MM-DD` 換成備份檔的日期。回滾會讓畫面回到備份那一刻，升級後產生的任務和留言不會出現。
 
 ## 6. 回報給我的格式
 
