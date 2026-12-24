@@ -1,8 +1,8 @@
-# 先在 staging 驗收，再升級正式站（以 zhtw.13 為例）
+# 先在 staging 驗收，再升級正式站（以 zhtw.14 為例）
 
 這份是給 Hostinger VPS（Docker Compose 部署，見 `VPS-DEPLOY.md`）用的逐步指令。每一步都可以直接複製貼上。之後每次大版升級都可以照這份做，只要把版本號換掉。
 
-- 新版映像：`ghcr.io/staruphackers/hyper-agent-cowork:2026.1026.0-zhtw.13`
+- 新版映像：`ghcr.io/staruphackers/hyper-agent-cowork:2026.1221.0-zhtw.14`
 - 舊版映像（回滾用）：`ghcr.io/staruphackers/hyper-agent-cowork:2026.1019.0-zhtw.12`
 - 正式站目錄：`~/hyper-agent-cowork`（volume：`hyper-agent-cowork_hac-data`）
 - staging 目錄：`~/hac-staging`（volume：`hac-staging_data`）
@@ -21,6 +21,8 @@
 | 5. 升級正式站 | 正式資料 | — | staging 都通過才做 | 15 分鐘 |
 
 **為什麼 staging A 要關排程**：副本裡有你所有的代理人、例行工作和外部連線（Slack、GitHub、Email 等）。如果排程開著，staging 會以你的身分真的去執行任務、發訊息、留言，客戶可能會收到重複內容。關掉排程後，代理人不會自己開工。
+
+**為什麼 staging A 還要斷網**：關掉排程只會擋住代理人自己開工，擋不住帳號權杖自動更新。副本和正式站用的是同一組 AI 登入，副本一旦把權杖更新掉，正式站的登入就會失效。所以 staging A 接在不能對外連線的內部網路上。
 
 **為什麼 staging B 用空白資料**：要實際跑任務才能驗證執行功能，但不能用正式資料去跑。空白資料裡只有你臨時建的測試代理人，不會碰到客戶。
 
@@ -54,9 +56,9 @@ docker volume ls | grep hac-data
 cd ~/hyper-agent-cowork
 docker compose stop
 docker run --rm -v hyper-agent-cowork_hac-data:/data -v "$PWD":/backup alpine \
-  tar czf "/backup/hac-backup-$(date +%F)-pre-zhtw13.tgz" -C /data .
+  tar czf "/backup/hac-backup-$(date +%F)-pre-zhtw14.tgz" -C /data .
 docker compose start
-ls -lh hac-backup-*-pre-zhtw13.tgz
+ls -lh hac-backup-*-pre-zhtw14.tgz
 cp .env ".env.backup-$(date +%F)" && chmod 600 ".env.backup-$(date +%F)"
 ```
 
@@ -78,7 +80,7 @@ cat > docker-compose.yml <<'YAML'
 name: hac-staging
 services:
   cowork:
-    image: ghcr.io/staruphackers/hyper-agent-cowork:2026.1026.0-zhtw.13
+    image: ghcr.io/staruphackers/hyper-agent-cowork:2026.1221.0-zhtw.14
     container_name: hac-staging
     restart: "no"
     pids_limit: 2048
@@ -105,7 +107,7 @@ YAML
 cd ~/hac-staging
 docker volume create hac-staging_data
 docker run --rm -v hac-staging_data:/data -v ~/hyper-agent-cowork:/backup:ro alpine \
-  sh -c "cd /data && tar xzf /backup/hac-backup-$(date +%F)-pre-zhtw13.tgz"
+  sh -c "cd /data && tar xzf /backup/hac-backup-$(date +%F)-pre-zhtw14.tgz"
 docker run --rm -v hac-staging_data:/data alpine find /data -name master.key
 ```
 
@@ -137,7 +139,7 @@ ssh -L 3101:127.0.0.1:3101 <你的 VPS 使用者>@<VPS IP>
 | # | 檢查 | 怎麼看 | 通過條件 |
 |---|---|---|---|
 | A1 | 健康檢查 | VPS 上執行 `curl -s http://127.0.0.1:3101/api/health` | 回應包含 `ok` 或 status 200 |
-| A2 | 遷移數量正確 | `docker compose logs \| grep -i "pending migrations"` | 出現 `Applying 94 pending migrations`，而且後面的清單裡沒有 `0378_round_landau`（fork 自己的遷移已經套用過，不會重跑） |
+| A2 | 遷移數量正確 | `docker compose logs \| grep -i "pending migrations"` | 出現 `Applying 249 pending migrations`（從 zhtw.12 直接升級；從 zhtw.13 升級是 155 支），而且後面的清單裡沒有 `0533_round_landau`（fork 自己的遷移已經套用過，不會重跑） |
 | A3 | 舊資料都在 | 組織、代理人、任務、例行工作、成本頁 | 數量和正式站一樣 |
 | A4 | 舊任務的對話紀錄 | 打開幾個最近的任務 | 留言、執行紀錄、文件都在 |
 | A5 | 執行設定檔 | 有設定檔的代理人 → 設定頁 | 設定檔清單還在、能看到目前啟用哪一個 |
@@ -255,7 +257,7 @@ docker volume ls | grep hac-staging || echo "staging volume 已刪除"
 cd ~/hyper-agent-cowork
 # 距離第 1 步超過一天，或中間有新資料，就重做一次第 1 步的備份
 
-sed -i 's|hyper-agent-cowork:2026.1019.0-zhtw.12|hyper-agent-cowork:2026.1026.0-zhtw.13|' docker-compose.yml
+sed -i 's|hyper-agent-cowork:2026.1019.0-zhtw.12|hyper-agent-cowork:2026.1221.0-zhtw.14|' docker-compose.yml
 grep -n "image:" docker-compose.yml
 docker compose pull
 docker compose up -d
@@ -270,8 +272,8 @@ docker compose logs -f --tail=200
 cd ~/hyper-agent-cowork
 docker compose down
 docker run --rm -v hyper-agent-cowork_hac-data:/data -v "$PWD":/backup:ro alpine \
-  sh -c "find /data -mindepth 1 -delete && cd /data && tar xzf /backup/hac-backup-YYYY-MM-DD-pre-zhtw13.tgz"
-sed -i 's|hyper-agent-cowork:2026.1026.0-zhtw.13|hyper-agent-cowork:2026.1019.0-zhtw.12|' docker-compose.yml
+  sh -c "find /data -mindepth 1 -delete && cd /data && tar xzf /backup/hac-backup-YYYY-MM-DD-pre-zhtw14.tgz"
+sed -i 's|hyper-agent-cowork:2026.1221.0-zhtw.14|hyper-agent-cowork:2026.1019.0-zhtw.12|' docker-compose.yml
 docker compose up -d
 ```
 
