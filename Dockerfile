@@ -425,7 +425,11 @@ ARG PAPERCLIP_BUILD_COMMIT=""
 ARG PAPERCLIP_MACOS_RUNTIME_INPUTS_DIGEST=""
 RUN --mount=type=bind,source=docker/remote-runtimes,target=/tmp/paperclip-remote-runtimes \
   mkdir -p /opt/paperclip-runner/remote-runtimes \
-  && node scripts/macos-runner-runtime.mjs install /tmp/paperclip-remote-runtimes /opt/paperclip-runner/remote-runtimes "${PAPERCLIP_BUILD_COMMIT}" "${PAPERCLIP_MACOS_RUNTIME_INPUTS_DIGEST}" \
+  && if [ -z "${PAPERCLIP_MACOS_RUNTIME_INPUTS_DIGEST}" ] && ! ls /tmp/paperclip-remote-runtimes/darwin-arm64.* >/dev/null 2>&1; then \
+    echo "Fork image without the macOS SSH runtime (BUILD_MACOS_RUNTIME is off)"; \
+  else \
+    node scripts/macos-runner-runtime.mjs install /tmp/paperclip-remote-runtimes /opt/paperclip-runner/remote-runtimes "${PAPERCLIP_BUILD_COMMIT}" "${PAPERCLIP_MACOS_RUNTIME_INPUTS_DIGEST}"; \
+  fi \
   && chmod -R a+rX /opt/paperclip-runner/remote-runtimes \
   && find /opt/paperclip-runner/remote-runtimes -exec touch -h -d @0 {} +
 # Managed deployments can remap node's UID at startup. This immutable pack

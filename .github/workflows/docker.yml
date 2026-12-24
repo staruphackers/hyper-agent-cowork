@@ -33,7 +33,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Fork: optional. The artifact only serves OpenCode over SSH on Apple Silicon
+  # Macs, and a missing macOS runner must not block a Linux image. Set the
+  # repository variable BUILD_MACOS_RUNTIME=true to include it.
   macos_runner_runtime:
+    if: github.repository == 'paperclipai/paperclip' || vars.BUILD_MACOS_RUNTIME == 'true'
     uses: ./.github/workflows/macos-runner-runtime.yml
     permissions:
       contents: read
@@ -207,7 +211,7 @@ jobs:
   # available to self-hosted installations and downstream image composers.
   build-and-push:
     needs: [reuse_canary_image, runner_image, macos_runner_runtime]
-    if: ${{ !cancelled() && needs.macos_runner_runtime.result == 'success' && (needs.reuse_canary_image.result == 'skipped' || (needs.reuse_canary_image.result == 'success' && needs.reuse_canary_image.outputs.reused == 'false')) }}
+    if: ${{ !cancelled() && (needs.macos_runner_runtime.result == 'success' || (needs.macos_runner_runtime.result == 'skipped' && github.repository != 'paperclipai/paperclip')) && (needs.reuse_canary_image.result == 'skipped' || (needs.reuse_canary_image.result == 'success' && needs.reuse_canary_image.outputs.reused == 'false')) }}
     strategy:
       # Independent legs: one architecture failing should still publish
       # nothing, but it must not also hide the other's logs behind a
@@ -336,7 +340,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       - name: Download the native macOS SSH runtime
-        if: steps.promote.outputs.digest == ''
+        if: steps.promote.outputs.digest == '' && needs.macos_runner_runtime.result == 'success'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: ${{ needs.macos_runner_runtime.outputs.artifact_name }}
