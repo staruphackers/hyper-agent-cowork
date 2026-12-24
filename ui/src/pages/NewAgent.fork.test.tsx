@@ -12,6 +12,10 @@ import {
 describe("New agent setup", () => {
   it("runs OpenCode on a provider API key when the OpenRouter connection is switched off", async () => {
     await render("opencode_local");
+    // Without a managed connection the wizard starts on a provider key and says so.
+    expect((container.querySelector('[aria-label="Sign-in method"]') as HTMLSelectElement).value).toBe("api_key");
+    expect(container.querySelector('[aria-label="API key provider"]')).not.toBeNull();
+    await choose("Sign-in method", "openrouter");
     expect(container.querySelector('[aria-label="API key provider"]')).toBeNull();
     await choose("Sign-in method", "api_key");
     const providerSelect = container.querySelector('[aria-label="API key provider"]') as HTMLSelectElement;

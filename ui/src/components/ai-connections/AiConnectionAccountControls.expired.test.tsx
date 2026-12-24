@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ConnectionGrant } from "@paperclipai/shared";
 import { AiConnectionAccountControls } from "./AiConnectionAccountControls";
 import type { AiConnectionSummary } from "./model";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
@@ -18,8 +19,8 @@ const account = (overrides: Partial<AiConnectionSummary> = {}): AiConnectionSumm
 const grant = { id: "g1", capabilities: { canRevoke: true } } as unknown as ConnectionGrant;
 function render(summary: AiConnectionSummary, readOnly = false) {
   const onReconnect = vi.fn();
-  flushSync(() => root.render(<AiConnectionAccountControls account={summary} grant={grant} currentUserId="me" readOnly={readOnly}
-    onMakeDefault={vi.fn()} onReconnect={onReconnect} onRevoke={vi.fn()} />));
+  flushSync(() => root.render(<TooltipProvider><AiConnectionAccountControls account={summary} grant={grant} currentUserId="me" readOnly={readOnly}
+    onMakeDefault={vi.fn()} onReconnect={onReconnect} onRevoke={vi.fn()} /></TooltipProvider>));
   return onReconnect;
 }
 
@@ -43,5 +44,5 @@ it("uses reconnect wording for API keys and hides the button for read-only viewe
 it("shows no warning for a connected account", () => {
   render(account());
   expect(host.querySelector('[role="alert"]')).toBeNull();
-  expect(host.textContent).toContain("Personal default");
+  expect(host.textContent).toContain("Default for ");
 });

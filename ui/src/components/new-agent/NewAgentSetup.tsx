@@ -205,12 +205,6 @@ function Setup({
       ? { provider: "github", method: "api_key", mode: "responsible_user" }
       : undefined,
   );
-  // OpenCode ships with an OpenRouter connection by default. The provider
-  // API key mode drops that binding so the agent runs on an OpenCode,
-  // Anthropic, OpenAI, Google, xAI or Groq key stored as an organization
-  // secret, the same path Pi already uses.
-  const [opencodeSignIn, setOpencodeSignIn] = useState<"openrouter" | "api_key">("openrouter");
-  const opencodeApiKeyMode = brandType === "opencode_local" && opencodeSignIn === "api_key";
   const [openCodePlans, setOpenCodePlans] = useState<OpenCodePlansResult | null>(null);
   const [openCodePlansError, setOpenCodePlansError] = useState<string | null>(null);
   const [detectingOpenCodePlans, setDetectingOpenCodePlans] = useState(false);
@@ -223,6 +217,12 @@ function Setup({
   const [connection, setConnection] = useState<ProviderConnection | null>(null);
   const [choosingAdapter, setChoosingAdapter] = useState(false);
   const aiBinding = runtimeAiBinding ?? connection?.aiConnection;
+  // OpenCode runs either on a managed OpenRouter connection or, without a
+  // binding, on an OpenCode, Anthropic, OpenAI, Google, xAI or Groq key stored
+  // as an organization secret. Derived so the control always shows what the
+  // agent will actually use.
+  const opencodeSignIn: "openrouter" | "api_key" = aiBinding ? "openrouter" : "api_key";
+  const opencodeApiKeyMode = brandType === "opencode_local" && opencodeSignIn === "api_key";
   const connectionModels = useConnectionModels(companyId, aiBinding, brandType);
   const [repository, setRepository] = useState("");
   const [branch, setBranch] = useState("");
@@ -1376,7 +1376,7 @@ function Setup({
                               value={opencodeSignIn}
                               onChange={(event) => {
                                 const next = event.target.value === "api_key" ? "api_key" : "openrouter";
-                                setOpencodeSignIn(next);
+                                setConnection(null);
                                 setRuntimeAiBinding(
                                   next === "api_key"
                                     ? undefined
