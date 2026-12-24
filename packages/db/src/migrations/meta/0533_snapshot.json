@@ -1,6 +1,6 @@
 {
-  "id": "f0ae629f-cba5-4a54-ba14-b072a14445a1",
-  "prevId": "a505e7e7-0869-4312-bb39-0cb10879696c",
+  "id": "63cf67cd-7fe0-4cbf-b925-ae0b9ea1ed23",
+  "prevId": "7c0cae0f-950f-4489-b373-fc95fb658a70",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3325,6 +3325,200 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.agent_runtime_profiles": {
+      "name": "agent_runtime_profiles",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tier": {
+          "name": "tier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'primary'"
+        },
+        "adapter_type": {
+          "name": "adapter_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "adapter_config": {
+          "name": "adapter_config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "runtime_config": {
+          "name": "runtime_config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "default_environment_id": {
+          "name": "default_environment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_activated_at": {
+          "name": "last_activated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "agent_runtime_profiles_agent_name_uniq": {
+          "name": "agent_runtime_profiles_agent_name_uniq",
+          "columns": [
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_runtime_profiles_company_agent_sort_idx": {
+          "name": "agent_runtime_profiles_company_agent_sort_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sort_order",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_runtime_profiles_company_id_companies_id_fk": {
+          "name": "agent_runtime_profiles_company_id_companies_id_fk",
+          "tableFrom": "agent_runtime_profiles",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "agent_runtime_profiles_agent_id_agents_id_fk": {
+          "name": "agent_runtime_profiles_agent_id_agents_id_fk",
+          "tableFrom": "agent_runtime_profiles",
+          "tableTo": "agents",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_runtime_profiles_default_environment_id_environments_id_fk": {
+          "name": "agent_runtime_profiles_default_environment_id_environments_id_fk",
+          "tableFrom": "agent_runtime_profiles",
+          "tableTo": "environments",
+          "columnsFrom": [
+            "default_environment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.agent_runtime_state": {
       "name": "agent_runtime_state",
       "schema": "",
@@ -3551,6 +3745,12 @@
         "summary": {
           "name": "summary",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "encrypted_oauth_client": {
+          "name": "encrypted_oauth_client",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -3867,6 +4067,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "runtime_profile_key": {
+          "name": "runtime_profile_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
         "task_key": {
           "name": "task_key",
           "type": "text",
@@ -3962,8 +4169,8 @@
         }
       },
       "indexes": {
-        "agent_task_sessions_company_agent_adapter_task_uniq": {
-          "name": "agent_task_sessions_company_agent_adapter_task_uniq",
+        "agent_task_sessions_company_agent_adapter_profile_task_uniq": {
+          "name": "agent_task_sessions_company_agent_adapter_profile_task_uniq",
           "columns": [
             {
               "expression": "company_id",
@@ -3979,6 +4186,12 @@
             },
             {
               "expression": "adapter_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "runtime_profile_key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4797,6 +5010,12 @@
         },
         "default_environment_id": {
           "name": "default_environment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "active_runtime_profile_id": {
+          "name": "active_runtime_profile_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -8672,6 +8891,223 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.budget_run_attempts": {
+      "name": "budget_run_attempts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "heartbeat_run_id": {
+          "name": "heartbeat_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trigger_kind": {
+          "name": "trigger_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'manual'"
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'admitted'"
+        },
+        "attempted_at": {
+          "name": "attempted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "budget_run_attempts_company_attempted_at_idx": {
+          "name": "budget_run_attempts_company_attempted_at_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempted_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "budget_run_attempts_company_agent_attempted_at_idx": {
+          "name": "budget_run_attempts_company_agent_attempted_at_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempted_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "budget_run_attempts_company_project_attempted_at_idx": {
+          "name": "budget_run_attempts_company_project_attempted_at_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempted_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "budget_run_attempts_heartbeat_run_unique_idx": {
+          "name": "budget_run_attempts_heartbeat_run_unique_idx",
+          "columns": [
+            {
+              "expression": "heartbeat_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"budget_run_attempts\".\"heartbeat_run_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "budget_run_attempts_company_id_companies_id_fk": {
+          "name": "budget_run_attempts_company_id_companies_id_fk",
+          "tableFrom": "budget_run_attempts",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "budget_run_attempts_agent_id_agents_id_fk": {
+          "name": "budget_run_attempts_agent_id_agents_id_fk",
+          "tableFrom": "budget_run_attempts",
+          "tableTo": "agents",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "budget_run_attempts_project_id_projects_id_fk": {
+          "name": "budget_run_attempts_project_id_projects_id_fk",
+          "tableFrom": "budget_run_attempts",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "budget_run_attempts_heartbeat_run_id_heartbeat_runs_id_fk": {
+          "name": "budget_run_attempts_heartbeat_run_id_heartbeat_runs_id_fk",
+          "tableFrom": "budget_run_attempts",
+          "tableTo": "heartbeat_runs",
+          "columnsFrom": [
+            "heartbeat_run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -17527,6 +17963,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "stop_reason": {
+          "name": "stop_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stopped_at": {
+          "name": "stopped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_billing_policy": {
+          "name": "ai_billing_policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'allow_paid'"
+        },
         "issue_prefix": {
           "name": "issue_prefix",
           "type": "text",
@@ -17664,6 +18119,10 @@
         "companies_agent_identity_policy_check": {
           "name": "companies_agent_identity_policy_check",
           "value": "\"companies\".\"agent_identity_policy\" is null or \"companies\".\"agent_identity_policy\" in ('open_local_profiles', 'delegated_profiles', 'strict_agent_keys')"
+        },
+        "companies_ai_billing_policy_check": {
+          "name": "companies_ai_billing_policy_check",
+          "value": "\"companies\".\"ai_billing_policy\" in ('allow_paid', 'subscription_only')"
         }
       },
       "isRLSEnabled": false
@@ -37906,6 +38365,34 @@
           "method": "btree",
           "with": {}
         },
+        "heartbeat_runs_native_succeeded_unpresented_idx": {
+          "name": "heartbeat_runs_native_succeeded_unpresented_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "native_issue_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"heartbeat_runs\".\"runtime_mode\" = 'native' AND \"heartbeat_runs\".\"status\" = 'succeeded' AND \"heartbeat_runs\".\"finished_at\" is not null AND \"heartbeat_runs\".\"native_issue_id\" is not null AND jsonb_typeof(\"heartbeat_runs\".\"result_json\" #> '{presentationDecision,commentId}') is distinct from 'string' AND coalesce(\"heartbeat_runs\".\"result_json\" #> '{presentationDecision,commentAction}', '\"create\"'::jsonb) = '\"create\"'::jsonb AND \"heartbeat_runs\".\"result_json\" #>> '{responsePublication,state}' is distinct from 'failed' AND \"heartbeat_runs\".\"context_snapshot\"->'skipIssueComment' is distinct from 'true'::jsonb",
+          "concurrently": true,
+          "method": "btree",
+          "with": {}
+        },
         "heartbeat_runs_cancelled_workspace_preservation_idx": {
           "name": "heartbeat_runs_cancelled_workspace_preservation_idx",
           "columns": [
@@ -38752,6 +39239,34 @@
           ],
           "isUnique": false,
           "where": "\"heartbeat_runs\".\"status\" IN ('queued', 'running', 'scheduled_retry')",
+          "concurrently": true,
+          "method": "btree",
+          "with": {}
+        },
+        "heartbeat_runs_legacy_interrupt_queue_idx": {
+          "name": "heartbeat_runs_legacy_interrupt_queue_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "(\"result_json\" ->> 'queuedCommentInterruptQueueId')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"heartbeat_runs\".\"runtime_mode\" = 'legacy' AND \"heartbeat_runs\".\"status\" = 'cancelled' AND (\"heartbeat_runs\".\"result_json\" ->> 'queuedCommentInterruptQueueId') IS NOT NULL",
           "concurrently": true,
           "method": "btree",
           "with": {}
@@ -49593,6 +50108,34 @@
           ],
           "isUnique": true,
           "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "native_run_results_response_wake_yielded_idx": {
+          "name": "native_run_results_response_wake_yielded_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "issue_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"native_run_results\".\"schema_status\" = 'accepted' AND \"native_run_results\".\"result_json\" #>> '{result,reportedWorkDisposition}' = 'yielded' AND \"native_run_results\".\"result_json\" #>> '{result,continuation,kind}' = 'response_wake'",
+          "concurrently": true,
           "method": "btree",
           "with": {}
         }
