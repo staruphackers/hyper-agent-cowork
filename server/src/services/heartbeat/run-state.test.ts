@@ -714,7 +714,7 @@ describePostgres("heartbeat run state database wiring", () => {
       contextSnapshot: { taskKey: created.taskKey },
     }).returning();
     const input = {
-      companyId, agentId: agent.id, adapterType: agent.adapterType, taskKey: created.taskKey,
+      companyId, agentId: agent.id, adapterType: agent.adapterType, runtimeProfileKey: "", taskKey: created.taskKey,
       sessionParamsJson: { sessionId: "provider-session" }, sessionDisplayId: "provider-session",
       lastRunId: run.id, lastError: null,
     };

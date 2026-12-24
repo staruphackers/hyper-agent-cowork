@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { and, eq } from "drizzle-orm";
-import { agents, aiConnectionDefaults, aiProviderDefaults, companies, connectionGrants, toolConnectionInstalls, companyMemberships, createDb, toolConnections } from "@paperclipai/db";
+import { agents, aiProviderDefaults, companies, connectionGrants, toolConnectionInstalls, companyMemberships, createDb, toolConnections } from "@paperclipai/db";
 import { startEmbeddedPostgresTestDatabase } from "@paperclipai/db/test-embedded-postgres";
 import { aiConnectionService, subscriptionAccountLabel } from "../services/ai-connections.js";
 import { AI_SIGN_IN_EXPIRED_MESSAGE, prepareManagedAiRuntime } from "../services/ai-connection-runtime.js";
@@ -38,12 +38,10 @@ beforeAll(async () => {
 }, 90000);
 afterAll(async () => { await database?.cleanup(); vi.unstubAllEnvs(); if (home) await rm(home, { recursive: true, force: true }); });
 
-async function defaults(userId: string, provider: string) {
-  const [method] = await db.select().from(aiConnectionDefaults).where(and(
-    eq(aiConnectionDefaults.companyId, companyId), eq(aiConnectionDefaults.userId, userId), eq(aiConnectionDefaults.provider, provider)));
+async function defaults(userId: string, provider: "openai" | "xai") {
   const [providerDefault] = await db.select().from(aiProviderDefaults).where(and(
     eq(aiProviderDefaults.companyId, companyId), eq(aiProviderDefaults.userId, userId), eq(aiProviderDefaults.provider, provider)));
-  return { method: method?.grantId, provider: providerDefault?.grantId };
+  return { provider: providerDefault?.grantId };
 }
 
 it("reads the Grok account email from under its identity scope", () => {
@@ -80,14 +78,14 @@ it("a new account becomes the default, replacing an older expired default", asyn
   await db.update(toolConnections).set({ healthStatus: "error" }).where(eq(toolConnections.id, old.id));
   const fresh = await service.save(companyId, "kimi", intent("xai", "Second Grok"), grokAuth("second@example.com", "fresh"));
   expect(fresh.connectionId).not.toBe(old.id);
-  expect(await defaults("kimi", "xai")).toEqual({ method: fresh.grantId, provider: fresh.grantId });
+  expect(await defaults("kimi", "xai")).toEqual({ provider: fresh.grantId });
   const accounts = (await service.list(companyId, "kimi")).filter(a => a.provider === "xai");
   expect(accounts.filter(a => a.isDefault).map(a => a.id)).toEqual([fresh.connectionId]);
   // Signing in to the first account again restores it, but the working
   // default chosen in the meantime stays (M1).
   const back = await service.save(companyId, "kimi", intent("xai"), grokAuth("kimi@example.com", "third"));
   expect(back.connectionId).toBe(old.id);
-  expect(await defaults("kimi", "xai")).toEqual({ method: fresh.grantId, provider: fresh.grantId });
+  expect(await defaults("kimi", "xai")).toEqual({ provider: fresh.grantId });
 });
 
 it("matches Codex accounts by email and never merges other users or labelless logins", async () => {
@@ -103,7 +101,7 @@ it("matches Codex accounts by email and never merges other users or labelless lo
   expect(c.connectionId).not.toBe(d.connectionId);
   expect((await service.list(companyId, "kimi")).filter(x => x.provider === "openai")).toHaveLength(3);
   // A working default is never taken over by a later sign-in to another account.
-  expect(await defaults("kimi", "openai")).toEqual({ method: a.grantId, provider: a.grantId });
+  expect(await defaults("kimi", "openai")).toEqual({ provider: a.grantId });
 });
 
 it("flags an account whose CLI discarded its login instead of failing run cleanup", async () => {
@@ -153,7 +151,7 @@ it("M1a: a new account installed only on agent A does not take over a working de
   const original = await service.save(companyId, "m1a", grokIntent(), grokAuth("m1a-old@example.com", "o"));
   const narrow = await service.save(companyId, "m1a", grokIntent([agentId]), grokAuth("m1a-new@example.com", "n"));
   expect(narrow.connectionId).not.toBe(original.connectionId);
-  expect(await defaults("m1a", "xai")).toEqual({ method: original.grantId, provider: original.grantId });
+  expect(await defaults("m1a", "xai")).toEqual({ provider: original.grantId });
   expect((await selectFor("m1a", agentB)).grant.id).toBe(original.grantId);
 });
 
@@ -163,7 +161,7 @@ it("M1b: a new sign-in replaces a broken default and is installed where the old 
   await db.update(toolConnections).set({ healthStatus: "error" }).where(eq(toolConnections.id, old.connectionId));
   await expect(selectFor("m1b", agentB)).rejects.toThrow();
   const fresh = await service.save(companyId, "m1b", grokIntent([agentId]), grokAuth("m1b-new@example.com", "n"));
-  expect(await defaults("m1b", "xai")).toEqual({ method: fresh.grantId, provider: fresh.grantId });
+  expect(await defaults("m1b", "xai")).toEqual({ provider: fresh.grantId });
   expect(await installsOf(fresh.connectionId)).toEqual([`agent:${agentId}`, `agent:${agentB}`].sort());
   expect((await selectFor("m1b", agentB)).grant.id).toBe(fresh.grantId);
   // The old connection keeps its own installs.
@@ -174,15 +172,15 @@ it("M1c: reconnecting a secondary account leaves the default alone", async () =>
   const service = aiConnectionService(db);
   const main = await service.save(companyId, "m1c", grokIntent(), grokAuth("m1c-main@example.com", "m"));
   const second = await service.save(companyId, "m1c", grokIntent(), grokAuth("m1c-second@example.com", "s"));
-  expect(await defaults("m1c", "xai")).toEqual({ method: main.grantId, provider: main.grantId });
+  expect(await defaults("m1c", "xai")).toEqual({ provider: main.grantId });
   await db.update(toolConnections).set({ healthStatus: "error" }).where(eq(toolConnections.id, second.connectionId));
   // Explicit reconnect and same-account sign-in both refresh the secondary only.
   await service.save(companyId, "m1c", grokIntent([], true, second.connectionId), grokAuth("m1c-second@example.com", "s2"));
   await service.save(companyId, "m1c", grokIntent(), grokAuth("m1c-second@example.com", "s3"));
-  expect(await defaults("m1c", "xai")).toEqual({ method: main.grantId, provider: main.grantId });
+  expect(await defaults("m1c", "xai")).toEqual({ provider: main.grantId });
   // Reconnecting the default itself keeps it the default.
   await service.save(companyId, "m1c", grokIntent([], true, main.connectionId), grokAuth("m1c-main@example.com", "m2"));
-  expect(await defaults("m1c", "xai")).toEqual({ method: main.grantId, provider: main.grantId });
+  expect(await defaults("m1c", "xai")).toEqual({ provider: main.grantId });
 });
 
 it("M1d: a working API-key default is not taken over by a subscription sign-in", async () => {

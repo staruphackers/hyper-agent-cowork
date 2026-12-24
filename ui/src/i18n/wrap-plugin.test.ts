@@ -376,7 +376,7 @@ describe("createI18nWrapVitePlugin", () => {
     const ctx = { warn: () => {} } as unknown as ThisParameterType<typeof handler>;
 
     async function run(code: string, id: string) {
-      return await handler.call(ctx, code, id, undefined);
+      return await handler.call(ctx, code, id, { moduleType: "tsx" } as Parameters<typeof handler>[2]);
     }
 
     expect(await run(FIXTURE_ONE, "/fake/ui/src/Example.tsx?raw")).toBeNull();

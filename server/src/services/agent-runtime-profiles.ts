@@ -16,7 +16,10 @@ import {
 import { conflict, notFound, unprocessable } from "../errors.js";
 
 // The agent read model omits internal lifecycle bookkeeping columns.
-type AgentRow = Omit<typeof agents.$inferSelect, "lifecycleOperation" | "lifecycleRequiredPluginIds">;
+type AgentRow = Omit<
+  typeof agents.$inferSelect,
+  "lifecycleOperation" | "lifecycleRequiredPluginIds" | "harnessVerifiedAt" | "harnessVerifiedDigest"
+>;
 type ProfileRow = typeof agentRuntimeProfiles.$inferSelect;
 
 /** Sessions of an agent without runtime profiles live under the empty key. */

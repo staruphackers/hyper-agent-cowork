@@ -3434,7 +3434,7 @@ export function agentRoutes(
     },
   );
 
-  async function validateManagedAgentBinding(req: Request, companyId: string, agentId: string, adapterType: string, config: Record<string, unknown>, binding: AiRuntimeConnectionBinding, environmentId: string | null | undefined, test: boolean, newAgent = false, validateModelCatalog = false) {
+  async function validateManagedAgentBinding(req: Request, companyId: string, agentId: string, adapterType: string, config: Record<string, unknown>, binding: AiRuntimeConnectionBinding, environmentId: string | null | undefined, probe: "none" | "legacy" | "always", newAgent = false, validateModelCatalog = false) {
     if (binding.mode === "router") {
       const settings = await import("../services/instance-settings.js");
       if (!(await settings.instanceSettingsService(db).getExperimental()).enableAiConnectionRouters) throw unprocessable("Ask your instance operator to enable AI connection routing.");
@@ -5881,7 +5881,7 @@ export function agentRoutes(
   const patchAgentHandler = async (
     req: Request,
     res: Response,
-    options?: { cancelActiveRuns?: boolean },
+    patchOptions?: { cancelActiveRuns?: boolean },
   ) => {
     const id = req.params.id as string;
     const existing = await getAccessibleResource(req, res, svc.getById(id), "Agent not found");
@@ -6284,7 +6284,7 @@ export function agentRoutes(
           );
         }
         const cancelRequested =
-          options?.cancelActiveRuns === true ||
+          patchOptions?.cancelActiveRuns === true ||
           req.query.cancelActiveRuns === "true" ||
           req.query.cancelActiveRuns === "1";
         if (!cancelRequested) {

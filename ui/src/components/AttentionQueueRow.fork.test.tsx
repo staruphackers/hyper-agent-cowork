@@ -136,7 +136,7 @@ function buildItem(overrides: Partial<AttentionItem> = {}): AttentionItem {
     decideByAttribution: overrides.decideByAttribution ?? null,
     snoozedUntil: overrides.snoozedUntil ?? null,
     trainingExampleId: overrides.trainingExampleId ?? null,
-  };
+  } as AttentionItem;
 }
 
 const noop = () => {};
