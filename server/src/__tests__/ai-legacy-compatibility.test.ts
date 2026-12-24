@@ -10,7 +10,6 @@ import { secretService } from "../services/secrets.js";
 import { aiConnectionService } from "../services/ai-connections.js";
 import { prepareManagedAiRuntime, managedAiSessionFingerprintConfig } from "../services/ai-connection-runtime.js";
 import { localAiLoginService } from "../services/local-ai-login.js";
-import { stopAllDeviceLogins } from "../services/local-ai-device-login.js";
 import { readVerifiedLocalAiCredential } from "../services/local-ai-credentials.js";
 import { resolvePaperclipInstanceRoot } from "../home-paths.js";
 
@@ -31,10 +30,6 @@ const companyId = randomUUID(), agentId = randomUUID(), owner = "audit-owner";
 beforeAll(async () => {
   home = await mkdtemp(path.join(os.tmpdir(), "ai-legacy-audit-"));
   vi.stubEnv("PAPERCLIP_HOME", home);
-  // Server-run device sign-in must never reach OpenAI from tests: use a fake CLI.
-  const fakeCodex = path.join(home, "fake-codex");
-  await writeFile(fakeCodex, "#!/bin/sh\nprintf 'Open https://auth.openai.com/codex/device\\n\\nEnter this one-time code\\n   ABCD-12345\\n'\nexec sleep 600\n", { mode: 0o755 });
-  vi.stubEnv("PAPERCLIP_LOCAL_LOGIN_CODEX_COMMAND", fakeCodex);
   database = await startEmbeddedPostgresTestDatabase("ai-legacy-audit-db-");
   db = createDb(database.connectionString);
   await db.insert(companies).values({ id: companyId, name: "Audit", issuePrefix: "AUD" });
@@ -42,7 +37,7 @@ beforeAll(async () => {
   await db.insert(environments).values({ name: "Local audit", driver: "local" }).onConflictDoNothing();
   await db.insert(agents).values({ id: agentId, companyId, name: "Unadopted legacy agent", adapterType: "claude_local" });
 }, 90000);
-afterAll(async () => { stopAllDeviceLogins(); await database?.cleanup(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); if (home) await rm(home, { recursive: true, force: true }); });
+afterAll(async () => { await database?.cleanup(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); if (home) await rm(home, { recursive: true, force: true }); });
 
 it("reconnect detaches an indexed credential without changing unadopted legacy agents", async () => {
   const vault = secretService(db), service = aiConnectionService(db);
@@ -57,7 +52,7 @@ it("reconnect detaches an indexed credential without changing unadopted legacy a
   const input = { companyId, agentId, responsibleUserId: owner, adapterType: "claude_local", binding: { provider: "anthropic", method: "api_key", mode: "delegated", connectionId: connection.id, grantId: connection.grantId } as const, config: {}, allowLegacyValidation: true };
   const before = await prepareManagedAiRuntime(db, input);
   await before.cleanup();
-  const resolve = () => vault.resolveUserSecretValue(companyId, { definitionId: definition.id, responsibleUserId: owner, required: true, version: "latest" }, { companyId, responsibleUserId: owner, actorType: "system" });
+  const resolve = () => vault.resolveUserSecretValue(companyId, { definitionId: definition.id, responsibleUserId: owner, required: true, version: "latest" }, { consumerType: "agent", consumerId: agentId, responsibleUserId: owner, actorType: "system" });
   expect((await resolve())?.value).toBe("fixture-original");
   await service.save(companyId, owner, { provider: "anthropic", method: "api_key", name: connection.name, ownership: "personal", agentIds: [], allAgents: true, connectionId: connection.id, apiKey: "fixture-new-account" }, "fixture-new-account");
   expect((await resolve())?.value).toBe("fixture-original");
@@ -126,11 +121,10 @@ it("isolates sign-in and refresh from the host, survives restart, and completes 
   const attempt = await login.start(companyId, owner, loginIntent());
   const directory = directoryFor(attempt.sessionId);
   expect(await localAiLoginService(db).start(companyId, owner, loginIntent())).toEqual(attempt);
-  expect(attempt.command).toBeUndefined();
+  expect(Object.keys(attempt).sort()).toEqual(["expiresAt", "sessionId"]);
   expect(await readFile(path.join(directory, "config.toml"), "utf8")).toContain('cli_auth_credentials_store = "file"');
-  // OpenAI uses the server-run device sign-in; the fake CLI prints its code.
-  expect(await login.check(companyId, owner, loginIntent(), attempt.sessionId)).toEqual({
-    status: "sign_in_required", authorizationUrl: "https://auth.openai.com/codex/device", code: "ABCD-12345",
+  expect(await localAiLoginService(db).check(companyId, owner, loginIntent(), attempt.sessionId)).toEqual({
+    status: "sign_in_required", authorizationUrl: "https://auth.openai.com/codex/device", code: "TEST-CODE",
   });
   // Resuming a valid attempt also repairs a missing directory without changing its ID.
   await rm(directory, { recursive: true });
@@ -161,7 +155,7 @@ it("isolates sign-in and refresh from the host, survives restart, and completes 
   expect(await readFile(path.join(hostHome, "auth.json"), "utf8")).toBe(auth("legacy"));
   const next = await prepareManagedAiRuntime(db, input);
   expect(JSON.parse(await readFile(path.join(String(next.config.env.CODEX_HOME), "auth.json"), "utf8")).tokens.refresh_token).toBe("refresh-rotated-independent");
-  expect(next.config.model).toBe(input.config.model);
+  expect((next.config as Record<string, unknown>).model).toBe(input.config.model);
   await next.cleanup();
   // Cancellation after successful completion must not revoke the saved account.
   await login.cancel(companyId, owner, attempt.sessionId);
@@ -202,6 +196,25 @@ it("enforces local attempt ownership, company, target, cancellation, and expiry"
   await expect(readFile(path.join(directoryFor(retry.sessionId), "auth.json"))).rejects.toHaveProperty("code", "ENOENT");
   const [row] = await db.select().from(adapterAuthSessions).where(eq(adapterAuthSessions.id, retry.sessionId));
   expect(row.status).toBe("timed_out");
+});
+
+it("tells the owner why an ended attempt stopped instead of calling every one expired", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+  const ownCompany = randomUUID();
+  await db.insert(companies).values({ id: ownCompany, name: "Ended attempts", issuePrefix: "END" });
+  await db.insert(companyMemberships).values({ companyId: ownCompany, principalId: owner, principalType: "user", status: "active", membershipRole: "owner" });
+  const login = localAiLoginService(db);
+  const replacedMessage = "This sign-in attempt was cancelled or replaced by a newer one. Start sign-in again.";
+  const first = await login.start(ownCompany, owner, loginIntent());
+  const retry = await login.start(ownCompany, owner, loginIntent(), true);
+  expect(await login.check(ownCompany, owner, loginIntent(), first.sessionId)).toEqual({ status: "expired", error: replacedMessage });
+  await login.cancel(ownCompany, owner, retry.sessionId);
+  expect(await login.check(ownCompany, owner, loginIntent(), retry.sessionId)).toEqual({ status: "expired", error: replacedMessage });
+  const completed = await login.start(ownCompany, owner, loginIntent());
+  await writeFile(path.join(directoryFor(completed.sessionId), "auth.json"), auth("completed-login"));
+  await login.complete(ownCompany, owner, completed.sessionId, loginIntent());
+  expect(await login.check(ownCompany, owner, loginIntent(), completed.sessionId))
+    .toEqual({ status: "expired", error: "This sign-in already connected the account." });
 });
 
 it("explicit retry replaces another owned local attempt while ordinary navigation preserves it", async () => {

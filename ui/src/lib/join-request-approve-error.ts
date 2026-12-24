@@ -11,6 +11,7 @@
 
 import { t } from "@/i18n";
 import { ApiError } from "../api/client";
+import { describeError } from "../api/errors";
 
 function errorDetails(error: unknown): Record<string, unknown> | null {
   if (!(error instanceof ApiError)) return null;
@@ -35,5 +36,5 @@ export function duplicateOpenClawAgentMessage(error: unknown): string | null {
 
 export function joinRequestApproveErrorMessage(error: unknown): string {
   return duplicateOpenClawAgentMessage(error)
-    ?? (error instanceof Error && error.message ? error.message : t("Failed to approve join request"));
+    ?? describeError(error, { action: "approve the join request" }).body;
 }

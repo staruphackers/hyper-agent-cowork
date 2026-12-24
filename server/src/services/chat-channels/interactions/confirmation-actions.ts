@@ -1,7 +1,17 @@
+import { notifyChatContinuationWork } from "../../chat-continuation-notifications.js";
+import {
+  CHAT_NO_TASKS_SELECTED_NOTICE,
+  chatCheckboxSelectionCountNotice,
+} from "./notices.js";
 import { connectionIntentService } from "../../connection-intents.js";
 import { queueIssueAssignmentWakeup, type IssueAssignmentWakeupDeps } from "../../issue-assignment-wakeup.js";
 import { chatInteractionPresentation } from "../../chat-interaction-presentation.js";
 import type { DbTransaction, RuntimeContext, LifecycleRuntimeFence } from "../runtime-types.js";
+
+import type { createDeliveryWorkCoordinator } from "../../delivery-work-coordinator.js";
+import { registerScopedDeadlineWork } from "../../scoped-deadline-work.js";
+import { DELIVERY_QUEUES } from "../../delivery-work-notifications.js";
+import { notifyChatConfirmationWork, type ChatConfirmationScope } from "../../chat-confirmation-notifications.js";
 
 import { notifyChatPublicationWork } from "../../chat-work-notifications.js";
 
@@ -9,6 +19,9 @@ import {
   and,
   asc,
   eq,
+  gt,
+  isNull,
+  or,
   inArray,
   ne,
   sql,
@@ -38,9 +51,9 @@ import { projectSafeChatPublication } from "../../chat-publication-projection.js
 
 import { issueThreadInteractionService } from "../../issue-thread-interactions.js";
 
-import type { EndpointRecord } from "../runtime-types.js";
+import type { EndpointRecord, EndpointRow } from "../runtime-types.js";
 import type { ActionEvent } from "chat";
-import { nativeChatConfirmation, nativeChatCheckbox, nativeChatSuggestions } from "../../chat-interaction-publications.js";
+import { nativeChatConfirmation, nativeChatCheckbox, nativeChatSuggestions, publicChatInteractionTaskUrl } from "../../chat-interaction-publications.js";
 type ChatConfirmationInput = {
   record: EndpointRecord;
   event: ChatSdkCallbackEvent<ActionEvent>;
@@ -58,6 +71,7 @@ type ChatConfirmationOptions = {
   isExternalActionAuthorizationChange: (error: unknown) => boolean;
   scheduleMessageProcessing: (task: () => Promise<void>) => void;
   processPendingPublications: () => Promise<unknown>;
+  sendTelegramCallbackAlert?: (endpoint: EndpointRow, event: ChatSdkCallbackEvent<ActionEvent>, text: string) => Promise<void>;
   confirmationResolutionPersistBarrier?: () => Promise<void>;
 };
 export function createChatConfirmationActions(db: Db, options: ChatConfirmationOptions) {
@@ -67,7 +81,7 @@ export function createChatConfirmationActions(db: Db, options: ChatConfirmationO
 
     if (
       (event.provider !== "telegram" && event.provider !== "slack") ||
-      !(nativeChatConfirmation(interaction) || event.provider === "slack" && (nativeChatCheckbox(interaction) || nativeChatSuggestions(interaction) || interaction.kind === "connection_intent"))
+      !(nativeChatConfirmation(interaction) || (event.provider === "slack" || event.provider === "telegram") && (nativeChatCheckbox(interaction) || nativeChatSuggestions(interaction) || interaction.kind === "connection_intent"))
     ) {
       return deny(safelyKnown);
     }
@@ -140,6 +154,13 @@ export function createChatConfirmationActions(db: Db, options: ChatConfirmationO
     const decision = tokenPayload.decision;
     if (interaction.kind === "connection_intent" && decision !== "reject") return deny(safelyKnown);
     let selectedOptionIds: string[] | undefined;
+    const sendSelectionValidationNotice = async (notice: string) => {
+      if (event.provider === "telegram" && options.sendTelegramCallbackAlert) {
+        await options.sendTelegramCallbackAlert(record.endpoint, event, notice);
+      } else {
+        await event.event.thread?.postEphemeral(event.event.user, { markdown: notice }, { fallbackToDM: false });
+      }
+    };
     if (interaction.kind === "request_checkbox_confirmation" && decision === "accept") {
       const mappings = tokenPayload.selectionOptions as Array<{ value: string; optionId: string }> | undefined;
       const values = event.selectionValues;
@@ -149,7 +170,9 @@ export function createChatConfirmationActions(db: Db, options: ChatConfirmationO
       const minimum = interaction.payload.minSelected ?? 0;
       const maximum = interaction.payload.maxSelected ?? interaction.payload.options.length;
       if (values.length < minimum || values.length > maximum) {
-        await event.event.thread?.postEphemeral(event.event.user, { markdown: `That selection was not saved. ${minimum === maximum ? `Select exactly ${minimum}` : `Select between ${minimum} and ${maximum}`} checks, then save.` }, { fallbackToDM: false });
+        await sendSelectionValidationNotice(
+          chatCheckboxSelectionCountNotice(minimum, maximum),
+        );
         return;
       }
     }
@@ -160,7 +183,7 @@ export function createChatConfirmationActions(db: Db, options: ChatConfirmationO
       const values = mappings.length === 1 ? [mappings[0].value] : event.selectionValues;
       if (!values || new Set(values).size !== values.length || values.some(value => !mappings.some(item => item.value === value))) return deny(safelyKnown);
       if (!values.length) {
-        await event.event.thread?.postEphemeral(event.event.user, { markdown: "No tasks were created. Select at least one task, then choose Create selected." }, { fallbackToDM: false });
+        await sendSelectionValidationNotice(CHAT_NO_TASKS_SELECTED_NOTICE);
         return;
       }
       selectedClientKeys = values.map(value => mappings.find(item => item.value === value)!.optionId);
@@ -176,6 +199,7 @@ export function createChatConfirmationActions(db: Db, options: ChatConfirmationO
               });
             },
             afterResolveInTransaction: async (tx: DbTransaction, resolved: import("@paperclipai/shared").IssueThreadInteraction) => {
+              await notifyChatConfirmationWork(tx, { companyId: action.companyId, issueId: conversation.issueId });
               const [owned] = await tx
                 .update(chatActions)
                 .set({
@@ -286,8 +310,13 @@ export function createChatConfirmationActions(db: Db, options: ChatConfirmationO
       )
       .then((rows) => rows[0] ?? null);
     if (action?.status === "processed") return true;
-    if (!action || action.status !== "processing" || !action.conversationId)
+    if (!action || action.status !== "processing") return false;
+    if (!action.conversationId) {
+      await db.update(chatActions).set({
+        status: "failed", result: { code: "confirmation_action_binding_invalid" }, updatedAt: new Date(),
+      }).where(and(eq(chatActions.id, action.id), eq(chatActions.status, "processing")));
       return false;
+    }
     const token = action.payload;
     if (
       token.version !== 1 ||
@@ -373,7 +402,7 @@ export function createChatConfirmationActions(db: Db, options: ChatConfirmationO
     if (
       !interaction ||
       (interaction.kind !== "request_confirmation" && interaction.kind !== "request_checkbox_confirmation" && interaction.kind !== "suggest_tasks" && interaction.kind !== "connection_intent") ||
-      !(nativeChatConfirmation(interaction) || endpoint.provider === "slack" && (nativeChatCheckbox(interaction) || nativeChatSuggestions(interaction) || interaction.kind === "connection_intent"))
+      !(nativeChatConfirmation(interaction) || (endpoint.provider === "slack" || endpoint.provider === "telegram") && (nativeChatCheckbox(interaction) || nativeChatSuggestions(interaction) || interaction.kind === "connection_intent"))
     ) {
       await db
         .update(chatActions)
@@ -528,7 +557,7 @@ export function createChatConfirmationActions(db: Db, options: ChatConfirmationO
             eq(chatActions.companyId, issue.companyId),
             eq(chatActions.endpointId, action.endpointId),
             eq(chatActions.conversationId, conversation.id),
-            eq(chatActions.kind, "confirmation_response"),
+            inArray(chatActions.kind, ["confirmation_response", "telegram_card_control"]),
             inArray(chatActions.status, ["issued", "processing"]),
             ne(chatActions.id, action.id),
             eq(
@@ -557,7 +586,18 @@ export function createChatConfirmationActions(db: Db, options: ChatConfirmationO
                 title: chatInteractionPresentation(interaction).title,
                 body: interaction.kind === "request_checkbox_confirmation" && interaction.status === "accepted"
                   ? `Saved checks: ${interaction.payload.options.filter(option => interaction.result?.selectedOptionIds?.includes(option.id)).map(option => option.label).join("; ") || "none selected"}`
-                  : resolutionLabel,
+                  : interaction.kind === "suggest_tasks"
+                    ? (interaction.status === "rejected"
+                        ? "Dismissed — no tasks created."
+                        : (interaction.result?.createdTasks ?? []).map((task) => {
+                            const url = publicChatInteractionTaskUrl(task.issueId);
+                            return `Created: ${task.identifier ?? "Task"} — ${task.title}${url ? `\n${url}` : ""}`;
+                          }).join("\n\n") || resolutionLabel)
+                    : interaction.kind === "connection_intent"
+                      ? (interaction.status === "accepted"
+                          ? `Connected: ${interaction.payload.serviceName}`
+                          : `Declined: ${interaction.payload.serviceName}. No access was granted.`)
+                      : resolutionLabel,
                 actions: [],
               },
             },
@@ -566,6 +606,7 @@ export function createChatConfirmationActions(db: Db, options: ChatConfirmationO
         })
         .onConflictDoNothing();
       if (shouldWake && issue.assigneeAgentId) {
+        await notifyChatContinuationWork(tx, { companyId: issue.companyId, issueId: issue.id });
         await tx
           .insert(chatActions)
           .values({
@@ -647,5 +688,44 @@ export function createChatConfirmationActions(db: Db, options: ChatConfirmationO
     }
     return settled;
   }
-  return { settleTerminalConfirmationAction, reconcileTerminalConfirmationActions, handleChatConfirmation };
+  function registerTerminalConfirmationWork(
+    coordinator: ReturnType<typeof createDeliveryWorkCoordinator>,
+    canRun: () => boolean,
+  ) {
+    type Entry = { id: string; companyId: string; issueId: string | null; dueAt: number };
+    return registerScopedDeadlineWork(coordinator, {
+      queue: DELIVERY_QUEUES.chatTerminalConfirmations,
+      decodeScope: (hint: string): ChatConfirmationScope | undefined => hint === "*" ? undefined : JSON.parse(hint),
+      matches: (entry: Entry, scope?: ChatConfirmationScope) => !scope ||
+        (entry.companyId === scope.companyId && (!scope.issueId || !entry.issueId || entry.issueId === scope.issueId)),
+      load: async (scope?: ChatConfirmationScope, signal?: AbortSignal): Promise<Entry[]> => {
+        const entries: Entry[] = [];
+        let cursor: { companyId: string; id: string } | undefined;
+        while (!signal?.aborted) {
+          const rows = await db.select({
+            id: chatActions.id, companyId: chatActions.companyId, issueId: chatConversations.issueId,
+          }).from(chatActions).leftJoin(chatConversations, and(
+            eq(chatConversations.companyId, chatActions.companyId), eq(chatConversations.id, chatActions.conversationId),
+          )).where(and(
+            sql`${chatActions.kind} = 'confirmation_response' AND ${chatActions.status} = 'processing'`,
+            scope ? eq(chatActions.companyId, scope.companyId) : undefined,
+            scope?.issueId ? or(eq(chatConversations.issueId, scope.issueId), isNull(chatConversations.id)) : undefined,
+            cursor ? or(
+              gt(chatActions.companyId, cursor.companyId),
+              and(eq(chatActions.companyId, cursor.companyId), gt(chatActions.id, cursor.id)),
+            ) : undefined,
+          )).orderBy(asc(chatActions.companyId), asc(chatActions.id)).limit(100);
+          entries.push(...rows.map(row => ({ ...row, dueAt: 0 })));
+          if (rows.length < 100) return entries;
+          cursor = rows[rows.length - 1];
+        }
+        throw signal?.reason ?? new Error("Confirmation recovery stopped");
+      },
+      check: async (entry: Entry) => {
+        await settleTerminalConfirmationAction(entry.id);
+        return null;
+      },
+    }, canRun);
+  }
+  return { settleTerminalConfirmationAction, reconcileTerminalConfirmationActions, handleChatConfirmation, registerTerminalConfirmationWork };
 }

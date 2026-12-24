@@ -11,8 +11,8 @@ export default defineConfig({
   plugins: [createI18nWrapVitePlugin({ srcRoot: path.resolve(__dirname, "./src") })],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
-      lexical: path.resolve(__dirname, "./node_modules/lexical/dist/Lexical.mjs"),
+      "@": path.resolve(import.meta.dirname, "./src"),
+      lexical: path.resolve(import.meta.dirname, "./node_modules/lexical/dist/Lexical.mjs"),
     },
   },
   test: {
