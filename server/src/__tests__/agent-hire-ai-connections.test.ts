@@ -278,6 +278,10 @@ describe("agent-created hires use managed AI connections", () => {
       : selection === "harness" ? { adapterType, adapterConfig: { provider: "codex", model: "gpt-5.6-sol" } }
         : selection === "connection" ? { runtimeConfig: { aiConnection: { ...f.binding, mode: "delegated", ...f.account } } }
         : { adapterConfig: { [selection]: selection === "model" ? "changed-model" : "cli" } };
+    // Fork: switching the harness is refused while the agent has an active run, so finish the fixture run first.
+    if (selection === "harness") {
+      await db.update(heartbeatRuns).set({ status: "succeeded", finishedAt: new Date() }).where(eq(heartbeatRuns.id, f.runId));
+    }
     try {
       const response = await request(f.app).patch(`/api/agents/${f.agentId}`).send(patch);
       expect(response.status, JSON.stringify(response.body)).toBe(legacy ? 422 : 200);

@@ -106,7 +106,9 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           set -o pipefail
-          npx vitest run --project "$PROJECT" --shard="$SHARD" --reporter=default --reporter=json --outputFile.json=results.json 2>&1 | tee test.log
+          # pnpm, not npx: some helpers re-run the package manager from npm_execpath.
+          # The runner-binary job owns the files excluded here.
+          pnpm exec vitest run --project "$PROJECT" --shard="$SHARD" --exclude '**/native-warm-*.integration.test.ts' --reporter=default --reporter=json --outputFile.json=results.json 2>&1 | tee test.log
       - id: slug
         if: always()
         env:
@@ -117,6 +119,37 @@ jobs:
         if: always()
         with:
           name: tests-${{ steps.slug.outputs.name }}
+          path: |
+            results.json
+            test.log
+
+  runner-binary:
+    name: tests needing the runner binary
+    if: github.repository != 'paperclipai/paperclip'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --prefer-offline
+      - run: |
+          node scripts/ensure-workspace-package-links.mjs
+          node scripts/ensure-plugin-build-deps.mjs
+          pnpm --filter @paperclipai/paperclip-runner run build:runner-binaries
+      - name: Run tests
+        run: |
+          set -o pipefail
+          pnpm exec vitest run --project @paperclipai/server native-warm- --reporter=default --reporter=json --outputFile.json=results.json 2>&1 | tee test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tests-runner-binary
           path: |
             results.json
             test.log

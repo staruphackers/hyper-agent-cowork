@@ -107,7 +107,9 @@ function createDb(status = "approved", storedPayload: Record<string, unknown> = 
     }),
     insert: writes.insert,
     update: writes.update,
-    transaction: vi.fn(),
+    // Join request writes run inside a transaction that also signals retention
+    // work. Run the callback on the same double so `writes` still sees them.
+    transaction: vi.fn(async (write: (tx: unknown) => Promise<unknown>) => write(db)),
   };
   return { db, writes };
 }

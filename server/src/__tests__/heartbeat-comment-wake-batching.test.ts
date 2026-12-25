@@ -3499,18 +3499,34 @@ describeEmbeddedPostgres("heartbeat comment wake batching", () => {
       executionRunId: input.finishingAgentIsAssignee ? runId : null,
     });
 
+    // The shape a real mention defers with. The dispatch gate cancels a
+    // non-assignee's queued run unless its wake names the mention and comment.
+    const [mentionComment] = await db.insert(issueComments)
+      .values(wakeUserCommentRow(companyId, issueId, "user-1", "@Mentioned Agent A @Mentioned Agent B please check this"))
+      .returning();
     const deferredWakeId = randomUUID();
     await db.insert(agentWakeupRequests).values({
       id: deferredWakeId,
       companyId,
       agentId: mentionedBId,
       source: "automation",
-      reason: "issue_commented",
+      reason: "issue_comment_mentioned",
       status: "deferred_issue_execution",
-      requestedByActorType: "system",
-      requestedByActorId: "test",
+      requestedByActorType: "user",
+      requestedByActorId: "user-1",
       requestedAt: new Date("2026-10-13T06:11:49.000Z"),
-      payload: { issueId },
+      payload: {
+        issueId,
+        commentId: mentionComment!.id,
+        _paperclipWakeContext: {
+          issueId,
+          taskId: issueId,
+          commentId: mentionComment!.id,
+          wakeCommentId: mentionComment!.id,
+          wakeReason: "issue_comment_mentioned",
+          source: "comment.mention",
+        },
+      },
     });
 
     return { companyId, issueId, runId, mentionedBId, deferredWakeId };
